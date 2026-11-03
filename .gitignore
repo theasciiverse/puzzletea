@@ -42,3 +42,6 @@ dist/
 # Temp Scripting and Output directories
 /out
 /tmp
+out/
+stage*/
+dist/

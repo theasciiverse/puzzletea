@@ -19,6 +19,12 @@ type createScreen struct {
 	create createState
 }
 
+// createSideBySideMinWidth is the narrowest content that puts the puzzle
+// tree and the selection side by side (tree 24 + gap 3 + panel 30, with
+// room to spare); upstream used 88, which stacked them, too tall for the
+// window, at the 100x30 and 80x24 sizes (Asciiverse).
+const createSideBySideMinWidth = 64
+
 const createFooterHint = "↑/↓ navigate • enter expand/select/generate • space select • tab field • click select/generate • esc back"
 
 type createRect struct {
@@ -165,7 +171,8 @@ func createFieldCursor(localX int, rect createRect, label string) int {
 }
 
 func createPanelContentOrigin(screenWidth, screenHeight int, content string) (panelX, panelY, contentX, contentY int) {
-	panel := ui.Panel("Create", content, createFooterHint)
+	contentWidth, _ := createContentBounds(screenWidth, screenHeight)
+	panel := ui.Panel("Create", content, wrapFooterHint(createFooterHint, contentWidth))
 	panelWidth := lipgloss.Width(panel)
 	panelHeight := lipgloss.Height(panel)
 	panelX = max((screenWidth-panelWidth)/2, 0)
@@ -300,14 +307,39 @@ func (s *createScreen) afterCreateSelectionChanged() {
 }
 
 func (s createScreen) View(notice noticeState) string {
+	contentWidth, _ := createContentBounds(s.width, s.height)
 	return renderPanelView(
 		s.width,
 		s.height,
 		notice,
 		"Create",
 		createBody(s.create, s.width, s.height),
-		createFooterHint,
+		wrapFooterHint(createFooterHint, contentWidth),
 	)
+}
+
+// wrapFooterHint breaks a "a • b • c" hint into lines no wider than width,
+// at its separators, so a long hint never widens the panel past the
+// window (Asciiverse: the Create hint is 105 columns on one line).
+func wrapFooterHint(hint string, width int) string {
+	const sep = " • "
+	if lipgloss.Width(hint) <= width {
+		return hint
+	}
+	var lines []string
+	line := ""
+	for _, part := range strings.Split(hint, sep) {
+		switch {
+		case line == "":
+			line = part
+		case lipgloss.Width(line+sep+part) <= width:
+			line += sep + part
+		default:
+			lines = append(lines, line)
+			line = part
+		}
+	}
+	return strings.Join(append(lines, line), "\n")
 }
 
 func createBody(state createState, width, height int) string {
@@ -319,7 +351,7 @@ func createBody(state createState, width, height int) string {
 	summary := createSummaryPanel(state, contentWidth)
 
 	var middle string
-	if contentWidth < 88 {
+	if contentWidth < createSideBySideMinWidth {
 		middle = lipgloss.JoinVertical(lipgloss.Left, tree, sidebar)
 	} else {
 		middle = lipgloss.JoinHorizontal(lipgloss.Top, tree, "   ", sidebar)
@@ -352,12 +384,12 @@ func createMetrics(state createState, width, height int) createContentMetrics {
 	treeY := settings.TotalHeight
 	poolX := 0
 	poolY := treeY + treeHeight
-	if width >= 88 {
+	if width >= createSideBySideMinWidth {
 		poolX = treeWidth + 3
 		poolY = treeY
 	}
 	summaryY := settings.TotalHeight + treeHeight + poolHeight
-	if width >= 88 {
+	if width >= createSideBySideMinWidth {
 		summaryY = settings.TotalHeight + max(treeHeight, poolHeight)
 	}
 

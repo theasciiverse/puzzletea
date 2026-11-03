@@ -1,0 +1,34 @@
+# System packages (.deb, .rpm, .apk, Arch) for PuzzleTea, built by nfpm
+# from the same static binary as the av archive. The release workflow sets
+# VERSION, RELEASE (our packaging release) and ARCH (amd64 or arm64), and
+# puts the binary at stage/puzzletea.
+#
+# No .desktop file on purpose: av is the one place titles are started from,
+# so Asciiverse packages never add menu entries.
+name: puzzletea
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: ${RELEASE}
+section: games
+priority: optional
+maintainer: Asciiverse <packages@asciiverse.sh>
+vendor: Asciiverse
+homepage: https://github.com/theasciiverse/puzzletea
+license: MIT
+description: |
+  Fifteen logic puzzles for the terminal, with daily and weekly challenges.
+  Nonogram, Sudoku, Netwalk, Hashiwokakero, Nurikabe, Takuzu and more,
+  generated to the difficulty you choose, with a shared daily puzzle, a
+  weekly ladder, levels and stats. By FelineStateMachine, packaged by
+  Asciiverse.
+contents:
+  - src: stage/puzzletea
+    dst: /usr/bin/puzzletea
+    file_info: { mode: 0755 }
+  - src: LICENSE
+    dst: /usr/share/doc/puzzletea/copyright
+    file_info: { mode: 0644 }
+  - src: README.md
+    dst: /usr/share/doc/puzzletea/README.md
+    file_info: { mode: 0644 }

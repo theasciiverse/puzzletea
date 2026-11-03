@@ -1,39 +1,91 @@
-name: Release
+# Builds PuzzleTea for the Asciiverse catalog and as system packages.
+# Replaces upstream's goreleaser workflow of the same name, which
+# publishes to upstream's own Homebrew tap and must not run here.
+#
+# For av: one archive per target, named puzzletea-<target>.tar.gz (Linux,
+# macOS) or .zip (Windows), plus a SHA256SUMS file, attached to a GitHub
+# release (hub/catalog/SCHEMA.md, release.source = "github").
+# For everyone else: .deb, .rpm, .apk and Arch packages from the same Linux
+# binaries, made by nfpm (asciiverse/nfpm.yaml).
+#
+# Tags look like v2.0.1-av.1: upstream's version, then our packaging
+# release. Pure Go with CGO off (its SQLite is modernc.org/sqlite), so
+# every target cross-compiles on one Linux runner into a static binary.
+
+name: release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*-av.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "existing tag to build and release"
+        required: true
+
+env:
+  ID: puzzletea
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
 
 jobs:
   release:
-    name: Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ env.TAG }}
+
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
-      - uses: goreleaser/goreleaser-action@v6
-        with:
-          version: "~> v2"
-          args: release --clean
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          go-version-file: go.mod
 
-  winget:
-    name: Publish to WinGet
-    needs: release
-    runs-on: windows-latest
-    steps:
-      - uses: vedantmgoyal9/winget-releaser@v2
-        with:
-          identifier: FelineStateMachine.puzzletea
-          installers-regex: '\.zip$'
-          token: ${{ secrets.WINGET_TOKEN }}
+      - name: Build
+        run: |
+          v="${TAG#v}"; export UPSTREAM="${v%%-av.*}"
+          mkdir -p dist
+          build() { # goos goarch target-triple
+            out="stage-$3"; mkdir -p "$out"
+            exe="$ID"; [ "$1" = windows ] && exe="$ID.exe"
+            CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath \
+              -ldflags "-s -w -X github.com/FelineStateMachine/puzzletea/cmd.Version=$UPSTREAM -X github.com/FelineStateMachine/puzzletea/export/pack.Version=$UPSTREAM" \
+              -o "$out/$exe" .
+            cp LICENSE README.md PATCHES.md "$out/"
+            if [ "$1" = windows ]; then (cd "$out" && zip -q -r "../dist/$ID-$3.zip" .)
+            else tar -czf "dist/$ID-$3.tar.gz" -C "$out" .; fi
+          }
+          build linux   amd64 x86_64-unknown-linux-musl
+          build linux   arm64 aarch64-unknown-linux-musl
+          build darwin  amd64 x86_64-apple-darwin
+          build darwin  arm64 aarch64-apple-darwin
+          build windows amd64 x86_64-pc-windows-msvc
+          ls -l dist
+
+      - name: System packages
+        run: |
+          v="${TAG#v}"; export VERSION="${v%%-av.*}" RELEASE="${v##*-av.}"
+          for pair in amd64:x86_64 arm64:aarch64; do
+            export ARCH="${pair%%:*}"
+            rm -rf stage && cp -r "stage-${pair##*:}-unknown-linux-musl" stage
+            for p in deb rpm apk archlinux; do
+              docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src \
+                -e VERSION -e RELEASE -e ARCH goreleaser/nfpm:v2.43.0 \
+                package --config asciiverse/nfpm.yaml --packager "$p" --target dist/
+            done
+          done
+          ls -l dist
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "PuzzleTea $TAG" \
+                 --notes "PuzzleTea ${TAG%%-av.*} from github.com/FelineStateMachine/puzzletea, built for the Asciiverse catalog, with .deb, .rpm, .apk and Arch packages. Changes from upstream: see PATCHES.md."
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
