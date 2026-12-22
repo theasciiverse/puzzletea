@@ -21,5 +21,5 @@ levels and stats, so it is not split per game.
 `.github/workflows/release.yml` replaces upstream's goreleaser workflow
 (which publishes to upstream's Homebrew tap). On a `v<upstream>-av.<n>`
 tag it builds static binaries for Linux (x86_64, aarch64), macOS and
-Windows, the archives av installs, and .deb, .rpm, .apk and Arch packages
+Windows (x64 and, since v2.0.1-av.2, ARM64), the archives av installs, and .deb, .rpm, .apk and Arch packages
 (`asciiverse/nfpm.yaml`). The preview is `asciiverse/record-preview.sh`.
